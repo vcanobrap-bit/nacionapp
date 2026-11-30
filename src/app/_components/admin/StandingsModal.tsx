@@ -10,6 +10,7 @@ import {
 import { parseStandingsText, isOurTeam, formatAsOf } from "@/lib/standings";
 import type { TournamentData, StandingsData } from "@/app/page";
 import ModalPortal from "./ModalPortal";
+import { competitionName } from "@/lib/competitions";
 
 const FIELD =
   "w-full rounded-xl bg-white/[0.04] border border-white/10 px-3 py-2.5 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:ring-2 focus:ring-sky-500/40 focus:border-sky-500/40 transition-all duration-150";
@@ -60,7 +61,7 @@ function StandingsForm({
           </label>
           <select name="tournamentId" defaultValue={activo?.id ?? ""} className={FIELD + " [color-scheme:dark] bg-slate-900/80"}>
             {tournaments.map((t) => (
-              <option key={t.id} value={t.id}>{t.name} {t.year}</option>
+              <option key={t.id} value={t.id}>{competitionName(t)}</option>
             ))}
           </select>
         </div>

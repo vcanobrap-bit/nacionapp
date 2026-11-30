@@ -4,6 +4,7 @@ import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 import { parseStandingsText } from "@/lib/standings";
+import { isMunicipal } from "@/lib/competitions";
 
 async function requireAdmin() {
   const session = await auth();
@@ -99,6 +100,11 @@ export async function saveStandingsAction(
     return { error: `No se pudo leer la línea ${errors[0].line}: "${errors[0].text}". Formato: Equipo 45` };
   }
   if (rows.length < 2) return { error: "La tabla necesita al menos dos equipos." };
+
+  const tournament = await prisma.tournament.findUnique({ where: { id: tournamentId }, select: { name: true } });
+  if (!tournament || isMunicipal(tournament.name)) {
+    return { error: "Elige un campeonato con tabla de posiciones." };
+  }
 
   await prisma.standingsSnapshot.create({
     data: {
