@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { auth } from "@/auth";
 import AppShell from "./_components/AppShell";
 import type { MatchPhase } from "@/lib/clock";
+import { readMunicipalState, type MunicipalState } from "@/lib/municipal";
 import { sortByPoints } from "@/lib/standings";
 
 // Siempre server-rendered para datos frescos de Supabase
@@ -13,6 +14,8 @@ export interface TournamentData {
   name: string;
   year: number;
   isActive: boolean;
+  municipalResults: MunicipalState;
+  municipalVersion: number;
 }
 
 export interface MatchData {
@@ -261,6 +264,8 @@ export default async function HomePage({
     name: t.name,
     year: t.year,
     isActive: t.isActive,
+    municipalResults: readMunicipalState(t.municipalResults),
+    municipalVersion: t.municipalVersion,
   }));
 
   const session = await auth();

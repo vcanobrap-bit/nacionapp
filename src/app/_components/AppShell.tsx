@@ -1303,7 +1303,7 @@ function TablaTab({
 
       {competitions.map(([key, tournament]) => {
         if (isMunicipal(tournament.name)) {
-          return <MunicipalBracket key={key} name={competitionName(tournament)} year={tournament.year}
+          return <MunicipalBracket key={key} name={competitionName(tournament)} tournament={tournament} isAdmin={isAdmin}
             matches={matchesByCompetition.get(key) ?? []} />;
         }
 
