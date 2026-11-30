@@ -715,8 +715,8 @@ function PosicionesTab({
           ?? [...finished].sort((a, b) => b.date.localeCompare(a.date))[0];
 
         return (
-          <section key={key} className="space-y-3 rounded-2xl border border-white/10 bg-white/[0.04] p-4">
-            <h2 className="font-bold">{competitionName(tournament)}</h2>
+          <section key={key} className="space-y-4 rounded-2xl border border-white/[0.07] bg-gradient-to-br from-[#0F172A] to-[#080D16] p-5">
+            <h2 className="text-xs font-medium leading-snug text-slate-400">{competitionName(tournament)}</h2>
             {municipal ? (
               <div>
                 {featured ? <MunicipalMatchSummary match={featured} year={tournament.year} /> : (
@@ -732,21 +732,22 @@ function PosicionesTab({
                 {nacional ? (
                   <>
                     <p className="flex items-baseline gap-2">
-                      <strong className="text-[58px] leading-none font-bold tracking-tight tabular-nums">{nacional.points}</strong>
-                      <span className="text-sm text-slate-200">puntos</span>
+                      <span className="text-4xl font-semibold leading-none tracking-tight tabular-nums">{nacional.points}</span>
+                      <span className="text-sm text-slate-400">puntos</span>
                     </p>
-                    <p className="mt-1 text-xs text-slate-300">{nacional.position}.º lugar en la tabla</p>
+                    <p className="mt-1.5 text-xs text-slate-300">{nacional.position}.º lugar en la tabla</p>
                   </>
                 ) : <p className="text-sm font-semibold">Posición oficial por publicar</p>}
-                {snapshot && <p className="mt-1 text-xs text-slate-400">Tabla oficial al {formatAsOf(snapshot.asOf)}</p>}
+                {snapshot && <p className="mt-1 text-xs text-slate-500">Tabla oficial al {formatAsOf(snapshot.asOf)}</p>}
               </div>
             )}
             {finished.length > 0 && (
               <Rendimiento stats={computeStatsFromMatches(ownMatches)} label="Rendimiento de Nacional" />
             )}
-            <button type="button" className="text-sm font-semibold text-sky-300 hover:underline"
+            <button type="button" className="inline-flex min-h-11 items-center gap-1.5 text-xs font-medium text-sky-300 hover:underline -my-2"
               onClick={() => onOpenCompetition(key)}>
               {municipal ? "Ver cuadro completo" : "Ver tabla general"}
+              <span aria-hidden="true">→</span>
             </button>
           </section>
         );
@@ -763,7 +764,7 @@ function PosicionesTab({
 function Rendimiento({ stats, label }: { stats: StatsData; label: string }) {
   const dif = stats.gf - stats.gc;
   return (
-    <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+    <div className="border-t border-white/[0.07] pt-4">
       <p className="text-[10px] font-bold uppercase tracking-widest text-slate-600 mb-3">
         {label}
       </p>
