@@ -10,6 +10,7 @@ import {
   type MatchFormState,
 } from "@/lib/actions/partidos";
 import type { MatchData, PlayerData, TournamentData } from "@/app/page";
+import { isMunicipal, municipalPhases } from "@/lib/competitions";
 
 // ── Shared styles ──────────────────────────────────────────────────────────
 const FIELD =
@@ -48,6 +49,9 @@ function PartidoForm({
   const [status, setStatus] = useState<MatchStatus>(
     (match?.status ?? "PENDING") as MatchStatus
   );
+  const [tournamentId, setTournamentId] = useState(match?.tournamentId ?? "");
+  const tournament = tournaments.find((item) => item.id === tournamentId);
+  const municipal = Boolean(tournament && isMunicipal(tournament.name));
   const [deleting, startDelete] = useTransition();
 
   // La pregunta correcta es "¿quedó en curso SIN once?", no "¿acaba de pasar a
@@ -168,7 +172,8 @@ function PartidoForm({
             </label>
             <select
               name="tournamentId"
-              defaultValue={match?.tournamentId ?? ""}
+              value={tournamentId}
+              onChange={(event) => setTournamentId(event.target.value)}
               className={FIELD + " [color-scheme:dark] bg-slate-900/80"}
             >
               <option value="">Sin campeonato</option>
@@ -179,34 +184,54 @@ function PartidoForm({
               ))}
             </select>
           </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1.5 uppercase tracking-wide">
-              Rueda
-            </label>
-            <input
-              type="number"
-              name="round"
-              min="1"
-              max="10"
-              defaultValue={match?.round?.toString() ?? ""}
-              placeholder="1"
-              className={FIELD}
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1.5 uppercase tracking-wide">
-              Fecha Nº
-            </label>
-            <input
-              type="number"
-              name="fixtureRoundNumber"
-              min="1"
-              max="100"
-              defaultValue={match?.fixtureRoundNumber?.toString() ?? ""}
-              placeholder="5"
-              className={FIELD}
-            />
-          </div>
+          {municipal ? (
+            <div className="col-span-2">
+              {match?.tournamentId === tournamentId && match.fixtureRoundNumber != null && (
+                <input type="hidden" name="fixtureRoundNumber" value={match.fixtureRoundNumber} />
+              )}
+              <label htmlFor="municipal-phase" className="block text-xs font-medium text-slate-400 mb-1.5 uppercase tracking-wide">
+                Fase
+              </label>
+              <select id="municipal-phase" name="round" className={FIELD + " bg-slate-900"}
+                defaultValue={tournamentId === match?.tournamentId ? match.round ?? "" : ""}>
+                <option value="">Por confirmar</option>
+                {Object.entries(municipalPhases).map(([value, label]) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <>
+                <div>
+                  <label className="block text-xs font-medium text-slate-400 mb-1.5 uppercase tracking-wide">
+                    Rueda
+                  </label>
+                  <input
+                    type="number"
+                    name="round"
+                    min="1"
+                    max="10"
+                    defaultValue={tournamentId === match?.tournamentId ? match.round ?? "" : ""}
+                    placeholder="1"
+                    className={FIELD}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-400 mb-1.5 uppercase tracking-wide">
+                    Fecha Nº
+                  </label>
+                  <input
+                    type="number"
+                    name="fixtureRoundNumber"
+                    min="1"
+                    max="100"
+                    defaultValue={tournamentId === match?.tournamentId ? match.fixtureRoundNumber ?? "" : ""}
+                    placeholder="5"
+                    className={FIELD}
+                  />
+                </div>
+            </>
+          )}
         </div>
 
         <div className="w-40">

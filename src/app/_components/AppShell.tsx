@@ -15,6 +15,8 @@ import { PHASE_LABEL } from "@/lib/clock";
 import type { MatchData, PlayerData, StatsData, OncePlayer, TournamentData, LiveMatchData, MatchEventData, StandingsData, Tab } from "../page";
 import StandingsModal from "./admin/StandingsModal";
 import { isOurTeam, formatAsOf } from "@/lib/standings";
+import { competitionKey, competitionName, isMunicipal, leagueRound } from "@/lib/competitions";
+import MunicipalBracket, { MunicipalMatchSummary } from "./MunicipalBracket";
 
 // ── Helpers ───────────────────────────────────────────────
 function calcAge(iso: string): number {
@@ -45,28 +47,13 @@ function formatBirthdate(iso: string): string {
 // Computa StatsData desde un subset de matches (uso client-side)
 function computeStatsFromMatches(matches: MatchData[]): StatsData {
   const finished = matches.filter((m) => m.status === "FINISHED");
-  // POSTPONED (reagendado) sigue siendo un partido por jugar a efectos de puntos
-  const pending  = matches.filter((m) => m.status === "PENDING" || m.status === "POSTPONED");
-  const live     = matches.filter((m) => m.status === "IN_PROGRESS");
-
   const v  = finished.filter((m) => m.result === "WIN").length;
   const e  = finished.filter((m) => m.result === "DRAW").length;
   const d  = finished.filter((m) => m.result === "LOSS").length;
   const gf = finished.reduce((s, m) => s + (m.homeScore ?? 0), 0);
   const gc = finished.reduce((s, m) => s + (m.awayScore ?? 0), 0);
 
-  const ptsGanados    = v * 3 + e;
-  const ptsPendientes = pending.length * 3;
-
-  return {
-    pj: finished.length,
-    v, e, d, gf, gc,
-    ptsGanados,
-    ptsPendientes,
-    ptsIdeales: ptsGanados + ptsPendientes,
-    pendingCount: pending.length,
-    inProgressCount: live.length,
-  };
+  return { pj: finished.length, v, e, d, gf, gc };
 }
 
 // ── Design tokens ─────────────────────────────────────────
@@ -181,21 +168,50 @@ export default function AppShell({
   }, [changeTab]);
 
   const tabs: { id: Tab; label: string }[] = [
-    { id: "posiciones", label: "Posiciones" },
-    { id: "tabla",      label: "Tabla"      },
+    { id: "posiciones", label: "Inicio" },
+    { id: "tabla",      label: "Campeonatos"      },
     { id: "partidos",   label: "Partidos"   },
     { id: "plantel",    label: "Plantel"    },
   ];
 
-  // Tablas oficiales filtradas por torneo seleccionado
-  const filteredStandings = selectedTournamentId
-    ? standings.filter((s) => s.tournamentId === selectedTournamentId)
-    : standings;
+  const tournamentById = new Map(tournaments.map((tournament) => [tournament.id, tournament]));
+  const competitions = new Map<string, TournamentData>();
+  for (const tournament of tournaments) {
+    const key = competitionKey(tournament);
+    const representative = competitions.get(key);
+    if (!representative || (leagueRound(representative.name) && !leagueRound(tournament.name))) {
+      competitions.set(key, tournament);
+    }
+  }
 
-  // Matches filtrados por torneo seleccionado
-  const filteredMatches = selectedTournamentId
-    ? matches.filter((m) => m.tournamentId === selectedTournamentId)
-    : matches;
+  const visibleCompetitions = [...competitions.entries()].filter(
+    ([key]) => selectedTournamentId === null || key === selectedTournamentId
+  );
+  const leagueStandings = new Map<string, StandingsData>();
+  // Llegan ordenadas por fecha oficial y luego por fecha de carga.
+  for (const snapshot of standings) {
+    const tournament = tournamentById.get(snapshot.tournamentId);
+    if (!tournament || isMunicipal(tournament.name)) continue;
+    const key = competitionKey(tournament);
+    if (!leagueStandings.has(key)) {
+      leagueStandings.set(key, { ...snapshot, tournamentName: competitionName(tournament) });
+    }
+  }
+
+  const filteredMatches = matches.filter((match) => {
+    if (selectedTournamentId === null) return true;
+    const tournament = tournamentById.get(match.tournamentId ?? "");
+    return tournament && competitionKey(tournament) === selectedTournamentId;
+  });
+
+  const matchesByCompetition = new Map<string, MatchData[]>();
+  for (const match of filteredMatches) {
+    const tournament = tournamentById.get(match.tournamentId ?? "");
+    if (!tournament) continue;
+    const key = competitionKey(tournament);
+    if (!matchesByCompetition.has(key)) matchesByCompetition.set(key, []);
+    matchesByCompetition.get(key)!.push(match);
+  }
 
   // Próximo partido en el subset filtrado.
   // Los reagendados (POSTPONED) no cuentan: no tienen fecha confirmada.
@@ -318,17 +334,17 @@ export default function AppShell({
                 Todos
               </button>
             )}
-            {tournaments.map((t) => (
+            {[...competitions.entries()].map(([key, tournament]) => (
               <button
-                key={t.id}
-                onClick={() => setSelectedTournamentId(t.id)}
+                key={key}
+                onClick={() => setSelectedTournamentId(key)}
                 className={`shrink-0 text-xs font-semibold px-3.5 py-1.5 rounded-full border transition-all duration-150 ${
-                  selectedTournamentId === t.id
+                  selectedTournamentId === key
                     ? "bg-white text-[#050B14] border-white"
                     : "border-white/10 text-slate-400 hover:text-white hover:border-white/20"
                 }`}
               >
-                {t.name} {t.year}
+                {competitionName(tournament)}
               </button>
             ))}
             {/* 🏆 Gestión de campeonatos — solo admin */}
@@ -339,8 +355,14 @@ export default function AppShell({
         {tab === "posiciones" && (
           <PosicionesTab
             serverNow={serverNow}
-            matches={filteredMatches}
-            tournaments={tournaments}
+            matchesByCompetition={matchesByCompetition}
+            competitions={visibleCompetitions}
+            standings={leagueStandings}
+            onOpenCompetition={(key) => {
+              setSelectedTournamentId(key);
+              changeTab("tabla");
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }}
             nextMatch={nextMatch}
             hasLive={hasLive}
             liveMatch={liveMatch}
@@ -359,9 +381,11 @@ export default function AppShell({
         )}
         {tab === "tabla" && (
           <TablaTab
-            standings={filteredStandings}
+            matchesByCompetition={matchesByCompetition}
+            competitions={visibleCompetitions}
+            standings={leagueStandings}
+            tournaments={[...competitions.values()].filter((tournament) => !isMunicipal(tournament.name))}
             allStandings={standings}
-            tournaments={tournaments}
             isAdmin={isAdmin}
           />
         )}
@@ -521,6 +545,7 @@ interface RoundGroup {
 interface TournamentGroup {
   id: string | null; // null = partidos sin campeonato
   name: string;
+  municipal: boolean;
   rounds: RoundGroup[];
   matches: MatchData[];
   isFinished: boolean;
@@ -543,7 +568,8 @@ function groupByTournament(
 ): TournamentGroup[] {
   const byTournament = new Map<string | null, MatchData[]>();
   for (const m of matches) {
-    const key = m.tournamentId ?? null;
+    const tournament = tournaments.find((t) => t.id === m.tournamentId);
+    const key = tournament ? competitionKey(tournament) : m.tournamentId;
     if (!byTournament.has(key)) byTournament.set(key, []);
     byTournament.get(key)!.push(m);
   }
@@ -551,10 +577,12 @@ function groupByTournament(
   const groups: TournamentGroup[] = [];
 
   for (const [tournamentId, tMatches] of byTournament) {
-    // ── Agrupar por rueda ──
+    const tournament = tournaments.find((t) => competitionKey(t) === tournamentId);
+    const municipal = Boolean(tournament && isMunicipal(tournament.name));
+    // ── Agrupar por rueda en los torneos de liga ──
     const byRound = new Map<number | null, MatchData[]>();
     for (const m of tMatches) {
-      const key = m.round ?? null;
+      const key = municipal ? null : leagueRound(m.tournamentName ?? "") ?? m.round;
       if (!byRound.has(key)) byRound.set(key, []);
       byRound.get(key)!.push(m);
     }
@@ -598,10 +626,8 @@ function groupByTournament(
 
     groups.push({
       id: tournamentId,
-      name:
-        tournaments.find((t) => t.id === tournamentId)?.name ??
-        tMatches.find((m) => m.tournamentName)?.tournamentName ??
-        "Sin campeonato",
+      name: tournament ? competitionName(tournament) : "Sin campeonato",
+      municipal,
       rounds,
       matches: tMatches,
       isFinished: tMatches.every((m) => m.status === "FINISHED"),
@@ -615,11 +641,6 @@ function groupByTournament(
     if (a.isFinished !== b.isFinished) return a.isFinished ? 1 : -1;
     return a.name.localeCompare(b.name);
   });
-}
-
-/** La rueda que "manda" en un campeonato: la primera sin terminar, o la última. */
-function currentRound(rounds: RoundGroup[]): RoundGroup | null {
-  return rounds.find((r) => r.state !== "finished") ?? rounds[rounds.length - 1] ?? null;
 }
 
 function roundLabel(round: number | null): string {
@@ -651,139 +672,83 @@ function Chevron({ open }: { open: boolean }) {
 // ════════════════════════════════════════════════════════════
 // TAB 1 — POSICIONES
 // ════════════════════════════════════════════════════════════
+type CompetitionEntry = [string, TournamentData];
+
 function PosicionesTab({
   serverNow,
-  matches,
-  tournaments,
+  matchesByCompetition,
+  competitions,
+  standings,
+  onOpenCompetition,
   nextMatch,
   hasLive,
   liveMatch,
   isAdmin,
 }: {
   serverNow: number;
-  matches: MatchData[];
-  tournaments: TournamentData[];
+  matchesByCompetition: Map<string, MatchData[]>;
+  competitions: CompetitionEntry[];
+  standings: Map<string, StandingsData>;
+  onOpenCompetition: (key: string) => void;
   nextMatch: MatchData | null;
   hasLive: boolean;
   liveMatch: LiveMatchData | null;
   isAdmin: boolean;
 }) {
-  const groups = groupByTournament(matches, tournaments);
-
   return (
     <div className="space-y-3">
-      {/* Tarjeta en vivo — prioritaria cuando hay partido en curso */}
       {liveMatch && (
         <LiveMatchCard match={liveMatch} isAdmin={isAdmin} serverNow={serverNow} />
       )}
 
       {nextMatch && !hasLive && <ProximoPartidoCard match={nextMatch} />}
 
-      {/* Un bloque de puntos por campeonato: los puntos de torneos
-          distintos no se suman nunca entre sí. */}
-      {groups.map((g) => (
-        <TournamentPoints key={g.id ?? "sin-campeonato"} group={g} />
-      ))}
+      {competitions.map(([key, tournament]) => {
+        const municipal = isMunicipal(tournament.name);
+        const snapshot = standings.get(key);
+        const nacional = snapshot?.rows.find((row) => isOurTeam(row.teamName));
+        const ownMatches = matchesByCompetition.get(key) ?? [];
+        const finished = ownMatches.filter((match) => match.status === "FINISHED");
+        const featured = ownMatches.find((match) => match.status === "IN_PROGRESS")
+          ?? ownMatches.filter((match) => match.status === "PENDING" || match.status === "POSTPONED")
+            .sort((a, b) => a.date.localeCompare(b.date))[0]
+          ?? [...finished].sort((a, b) => b.date.localeCompare(a.date))[0];
 
-      {matches.length === 0 && (
-        <EmptyState message="No hay partidos registrados todavía." />
-      )}
-    </div>
-  );
-}
-
-/**
- * Puntos de un campeonato. Orden: rueda actual (hero) → rendimiento de ESA
- * rueda → total del campeonato → ruedas anteriores (colapsado).
- *
- * El rendimiento es por rueda, no por torneo: es lo que se está disputando.
- * Cuando termina una rueda y empieza la siguiente, `currentRound` cambia solo
- * y el hero pasa a mostrar la nueva; la anterior queda registrada en
- * "Ruedas anteriores", sin estorbar.
- */
-function TournamentPoints({ group }: { group: TournamentGroup }) {
-  const round = currentRound(group.rounds);
-  const roundStats = round ? computeStatsFromMatches(round.matches) : null;
-  const totalStats = computeStatsFromMatches(group.matches);
-
-  const pct =
-    roundStats && roundStats.ptsIdeales > 0
-      ? Math.round((roundStats.ptsGanados / roundStats.ptsIdeales) * 100)
-      : 0;
-
-  const ruedasAnteriores = group.rounds.filter(
-    (r) => r.state === "finished" && r !== round
-  );
-
-  return (
-    <div className="space-y-2 pt-2">
-      {/* ── Hero: puntos de la rueda actual ── */}
-      {roundStats && round && (
-        <div className="p-px rounded-2xl bg-gradient-to-br from-blue-500/25 to-white/[0.03]">
-          <div className="rounded-[15px] bg-gradient-to-br from-[#0F1E35] to-[#080D16] p-5">
-            <p className="text-xs font-semibold text-blue-400/70 uppercase tracking-widest">
-              {roundLabel(round.round)}
-            </p>
-            <p className="text-[10px] text-slate-500 mt-0.5 leading-snug">
-              {group.name}
-            </p>
-
-            <p className="text-6xl font-semibold leading-none tracking-tight mt-3">
-              {roundStats.ptsGanados}
-            </p>
-            <p className="text-slate-500 text-sm mt-1.5">
-              punto{roundStats.ptsGanados !== 1 ? "s" : ""} en {roundStats.pj}{" "}
-              partido{roundStats.pj !== 1 ? "s" : ""} jugado
-              {roundStats.pj !== 1 ? "s" : ""}
-            </p>
-
-            {roundStats.ptsIdeales > 0 && (
-              <div className="mt-4">
-                <div className="flex justify-between items-center mb-1.5">
-                  <p className="text-xs text-slate-600">
-                    Progreso hacia el ideal de la rueda
+        return (
+          <section key={key} className="space-y-3 rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+            <h2 className="font-bold">{competitionName(tournament)}</h2>
+            {municipal ? (
+              <div>
+                {featured ? <MunicipalMatchSummary match={featured} year={tournament.year} /> : (
+                  <p className="text-sm text-slate-300">
+                    {tournament.year === 2026
+                      ? "Primera fase · Nacional vs. Arturo Prat"
+                      : "Aún no hay partidos registrados."}
                   </p>
-                  <p className="text-xs font-semibold text-blue-400">{pct}%</p>
-                </div>
-                <div className="w-full h-1 bg-white/10 rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-gradient-to-r from-blue-500 to-blue-400 rounded-full transition-all duration-700"
-                    style={{ width: `${pct}%` }}
-                  />
-                </div>
+                )}
+              </div>
+            ) : (
+              <div>
+                <p className="text-sm font-semibold">
+                  {nacional ? `${nacional.position}.º lugar · ${nacional.points} puntos` : "Posición oficial por publicar"}
+                </p>
+                {snapshot && <p className="mt-1 text-xs text-slate-400">Tabla oficial al {formatAsOf(snapshot.asOf)}</p>}
               </div>
             )}
-          </div>
-        </div>
+            {finished.length > 0 && (
+              <Rendimiento stats={computeStatsFromMatches(ownMatches)} label="Rendimiento de Nacional" />
+            )}
+            <button type="button" className="text-sm font-semibold text-sky-300 hover:underline"
+              onClick={() => onOpenCompetition(key)}>
+              {municipal ? "Ver cuadro completo" : "Ver tabla general"}
+            </button>
+          </section>
+        );
+      })}
+
+      {competitions.length === 0 && !nextMatch && !liveMatch && (
+        <EmptyState message="No hay partidos registrados todavía." />
       )}
-
-      {/* ── Rendimiento de la rueda actual ── */}
-      {roundStats && round && <Rendimiento stats={roundStats} label={`Rendimiento · ${roundLabel(round.round)}`} />}
-
-      {/* ── Total del campeonato — la cuenta que realmente importa ── */}
-      <div className="rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-[10px] font-bold uppercase tracking-widest text-slate-600">
-            Total del campeonato
-          </p>
-          <p className="text-xs text-slate-400 mt-0.5 leading-snug truncate">
-            {group.name}
-          </p>
-        </div>
-        <div className="text-right shrink-0">
-          <p className="text-2xl font-semibold text-white leading-none">
-            {totalStats.ptsGanados}
-            <span className="text-xs text-slate-600 font-normal ml-1">pts</span>
-          </p>
-          <p className="text-[10px] text-slate-500 mt-1">
-            {totalStats.pj} jugado{totalStats.pj !== 1 ? "s" : ""} ·{" "}
-            {totalStats.ptsIdeales} ideal
-          </p>
-        </div>
-      </div>
-
-      {/* ── Ruedas anteriores: registradas, pero sin protagonismo ── */}
-      {ruedasAnteriores.length > 0 && <RuedasAnteriores rondas={ruedasAnteriores} />}
     </div>
   );
 }
@@ -825,43 +790,6 @@ function Rendimiento({ stats, label }: { stats: StatsData; label: string }) {
           </div>
         ))}
       </div>
-    </div>
-  );
-}
-
-/** Resumen de una línea por rueda terminada. Colapsado por defecto. */
-function RuedasAnteriores({ rondas }: { rondas: RoundGroup[] }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] overflow-hidden">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        className="w-full flex items-center gap-2 px-4 py-2.5 text-left hover:bg-white/[0.03] transition-colors"
-      >
-        <span className="flex-1 text-[10px] font-bold uppercase tracking-widest text-slate-500">
-          Ruedas anteriores
-        </span>
-        <span className="text-[10px] text-slate-600">{rondas.length}</span>
-        <span className="text-slate-500"><Chevron open={open} /></span>
-      </button>
-      {open && (
-        <div className="px-4 pb-3 space-y-1.5">
-          {rondas.map((r) => {
-            const s = computeStatsFromMatches(r.matches);
-            return (
-              <div key={r.round ?? "sin-rueda"} className="flex items-center justify-between gap-3 text-xs">
-                <span className="font-semibold text-slate-300">{roundLabel(r.round)}</span>
-                <span className="text-slate-500 tabular-nums">
-                  <span className="text-white font-semibold">{s.ptsGanados} pts</span>
-                  {" · "}{s.pj} PJ · {s.v}-{s.e}-{s.d}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      )}
     </div>
   );
 }
@@ -936,7 +864,7 @@ function TournamentSection({
   onCompleteOnce: (m: MatchData) => void;
 }) {
   // Un campeonato en curso arranca desplegado; uno terminado, contraído.
-  const [open, setOpen] = useState(!group.isFinished);
+  const [open, setOpen] = useState(group.municipal || !group.isFinished);
 
   const jugados = group.matches.filter((m) => m.status === "FINISHED").length;
 
@@ -954,11 +882,11 @@ function TournamentSection({
             {group.name}
           </span>
           <span className="block text-[10px] text-slate-500 mt-0.5">
-            {group.rounds.length} rueda{group.rounds.length !== 1 ? "s" : ""} ·{" "}
+            {!group.municipal && `${group.rounds.length} rueda${group.rounds.length !== 1 ? "s" : ""} · `}
             {jugados}/{group.matches.length} jugados
           </span>
         </span>
-        {group.isFinished && (
+        {group.isFinished && !group.municipal && (
           <span className="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full border border-blue-500/20 bg-blue-500/10 text-blue-300">
             Finalizado
           </span>
@@ -970,7 +898,10 @@ function TournamentSection({
 
       {open && (
         <div className="px-3 pb-3 space-y-2">
-          {group.rounds.map((r) => (
+          {group.municipal ? sortMatchesInRound(group.matches).map((match) => (
+            <MatchCard key={match.id} match={match} isAdmin={isAdmin}
+              onEdit={() => onEditMatch(match)} onCompleteOnce={() => onCompleteOnce(match)} />
+          )) : group.rounds.map((r) => (
             <RoundSection
               key={r.round ?? "sin-rueda"}
               group={r}
@@ -1342,31 +1273,44 @@ function OnceInicialList({ players }: { players: OncePlayer[] }) {
 // TAB — TABLA OFICIAL DE LA ASOCIACIÓN
 // ════════════════════════════════════════════════════════════
 function TablaTab({
+  matchesByCompetition,
+  competitions,
   standings,
   allStandings,
   tournaments,
   isAdmin,
 }: {
-  standings: StandingsData[];
+  matchesByCompetition: Map<string, MatchData[]>;
+  competitions: CompetitionEntry[];
+  standings: Map<string, StandingsData>;
   allStandings: StandingsData[];
   tournaments: TournamentData[];
   isAdmin: boolean;
 }) {
   return (
     <div className="space-y-4">
-      {isAdmin && (
+      {isAdmin && tournaments.length > 0 && competitions.some(([, t]) => !isMunicipal(t.name)) && (
         <div className="flex justify-end">
           <StandingsModal tournaments={tournaments} standings={allStandings} />
         </div>
       )}
 
-      {standings.length === 0 && (
-        <EmptyState message="La asociación todavía no publicó la tabla de este campeonato." />
-      )}
+      {competitions.map(([key, tournament]) => {
+        if (isMunicipal(tournament.name)) {
+          return <MunicipalBracket key={key} name={competitionName(tournament)} year={tournament.year}
+            matches={matchesByCompetition.get(key) ?? []} />;
+        }
 
-      {standings.map((s) => (
-        <StandingsTable key={s.id} standings={s} />
-      ))}
+        const snapshot = standings.get(key);
+        return snapshot ? <StandingsTable key={key} standings={snapshot} /> : (
+          <section key={key} className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+            <h2 className="font-bold">{competitionName(tournament)}</h2>
+            <p className="mt-1 text-sm text-slate-400">La asociación todavía no publicó la tabla general.</p>
+          </section>
+        );
+      })}
+
+      {competitions.length === 0 && <EmptyState message="No hay campeonatos registrados." />}
     </div>
   );
 }

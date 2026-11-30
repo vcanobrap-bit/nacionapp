@@ -111,11 +111,6 @@ export interface StatsData {
   d: number;            // Derrotas
   gf: number;           // Goles a favor
   gc: number;           // Goles en contra
-  ptsGanados: number;   // 3×V + 1×E
-  ptsPendientes: number;// PENDING × 3 (escenario ideal)
-  ptsIdeales: number;   // Ganados + Pendientes
-  pendingCount: number;
-  inProgressCount: number;
 }
 
 // ── Pestaña activa en la URL ─────────────────────────────────
