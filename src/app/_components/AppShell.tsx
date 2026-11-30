@@ -729,9 +729,15 @@ function PosicionesTab({
               </div>
             ) : (
               <div>
-                <p className="text-sm font-semibold">
-                  {nacional ? `${nacional.position}.º lugar · ${nacional.points} puntos` : "Posición oficial por publicar"}
-                </p>
+                {nacional ? (
+                  <>
+                    <p className="flex items-baseline gap-2">
+                      <strong className="text-[58px] leading-none font-bold tracking-tight tabular-nums">{nacional.points}</strong>
+                      <span className="text-sm text-slate-200">puntos</span>
+                    </p>
+                    <p className="mt-1 text-xs text-slate-300">{nacional.position}.º lugar en la tabla</p>
+                  </>
+                ) : <p className="text-sm font-semibold">Posición oficial por publicar</p>}
                 {snapshot && <p className="mt-1 text-xs text-slate-400">Tabla oficial al {formatAsOf(snapshot.asOf)}</p>}
               </div>
             )}
@@ -876,7 +882,6 @@ function TournamentSection({
         aria-expanded={open}
         className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-white/[0.03] transition-colors"
       >
-        <span className="text-base shrink-0">🏆</span>
         <span className="flex-1 min-w-0">
           <span className="block text-sm font-bold text-white leading-snug">
             {group.name}

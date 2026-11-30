@@ -13,13 +13,13 @@ const statusLabels = {
   FINISHED: "Finalizado",
 };
 
-export function MunicipalMatchSummary({ match, year }: { match: MatchData; year: number }) {
+export function MunicipalMatchSummary({ match, year, showPhase = true }: { match: MatchData; year: number; showPhase?: boolean }) {
   return (
     <>
-      <p className="text-xs font-semibold text-sky-300">
+      {showPhase && <p className="text-xs font-semibold text-sky-300">
         {municipalPhase(match.round, match.opponent, year)}
-      </p>
-      <p className="mt-1 text-sm font-semibold">
+      </p>}
+      <p className="text-sm font-semibold">
         Nacional vs. {match.opponent}
         {match.status === "FINISHED" && match.homeScore !== null && match.awayScore !== null &&
           ` · ${match.homeScore}–${match.awayScore}`}
@@ -54,7 +54,7 @@ export default function MunicipalBracket({ name, year, matches }: {
                   ? "rounded-lg bg-sky-400/10 px-2.5 py-2 text-sm font-semibold text-sky-200"
                   : "rounded-lg bg-white/5 px-2.5 py-2 text-sm text-slate-300"}>
                   {home === "Nacional" && openingMatches.length > 0
-                    ? <NationalFixtures matches={openingMatches} year={year} />
+                    ? <NationalFixtures matches={openingMatches} year={year} showPhase={false} />
                     : `${home} vs. ${away}`}
                 </li>
               ))}
@@ -67,7 +67,7 @@ export default function MunicipalBracket({ name, year, matches }: {
               <div key={title} className="space-y-2 rounded-xl border border-white/10 p-3">
                 <h3 className="text-sm font-bold">{title}</h3>
                 <p className="text-xs text-slate-300">{text}</p>
-                <NationalFixtures matches={nationalMatches} year={year} />
+                <NationalFixtures matches={nationalMatches} year={year} showPhase={false} />
                 {Array.from({ length: unknownFixtures }, (_, index) => (
                   <p key={index} className="rounded-lg bg-white/5 px-2.5 py-2 text-sm text-slate-300">
                     Equipos por confirmar
@@ -104,10 +104,10 @@ export default function MunicipalBracket({ name, year, matches }: {
 }
 
 
-function NationalFixtures({ matches, year }: { matches: MatchData[]; year: number }) {
+function NationalFixtures({ matches, year, showPhase = true }: { matches: MatchData[]; year: number; showPhase?: boolean }) {
   return matches.map((match) => (
     <div key={match.id} className="rounded-lg bg-sky-400/10 px-2.5 py-2">
-      <MunicipalMatchSummary match={match} year={year} />
+      <MunicipalMatchSummary match={match} year={year} showPhase={showPhase} />
     </div>
   ));
 }

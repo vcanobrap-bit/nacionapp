@@ -18,10 +18,11 @@ export function competitionKey(tournament: TournamentSeason & { id: string }) {
 }
 
 export function competitionName(tournament: TournamentSeason) {
-  if (isCaupolican(tournament.name)) return `Asociación Caupolicán ${tournament.year}`;
-  return tournament.name.includes(String(tournament.year))
+  if (isCaupolican(tournament.name)) return `⚽ Asociación Caupolicán ${tournament.year}`;
+  const label = tournament.name.includes(String(tournament.year))
     ? tournament.name
     : `${tournament.name} ${tournament.year}`;
+  return isMunicipal(tournament.name) ? `🏆 ${label}` : label;
 }
 
 export function leagueRound(name: string) {
