@@ -1,10 +1,11 @@
-import type { MatchData } from "../page";
-import { municipal2026Opening, municipalPhase, municipalPhases } from "@/lib/competitions";
+"use client";
 
-const qualifyingRounds = [
-  { title: municipalPhases[2], text: "5 ganadores de la primera fase y el mejor perdedor", fixtures: 3 },
-  { title: municipalPhases[3], text: "3 ganadores de la segunda fase y el mejor perdedor", fixtures: 2 },
-];
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import type { MatchData, TournamentData } from "../page";
+import { municipalPhase, municipalPhases } from "@/lib/competitions";
+import { municipalBracket } from "@/lib/municipal";
+import { saveMunicipalResult } from "@/lib/actions/municipal";
 
 const statusLabels = {
   PENDING: "Por jugar",
@@ -29,85 +30,108 @@ export function MunicipalMatchSummary({ match, year, showPhase = true }: { match
   );
 }
 
-export default function MunicipalBracket({ name, year, matches }: {
+export default function MunicipalBracket({ tournament, name, matches, isAdmin }: {
+  tournament: TournamentData;
   name: string;
-  year: number;
   matches: MatchData[];
+  isAdmin: boolean;
 }) {
-  const sortedMatches = [...matches].sort((a, b) => a.date.localeCompare(b.date));
-  const matchesIn = (phase: string) => sortedMatches.filter(
-    (match) => municipalPhase(match.round, match.opponent, year) === phase
-  );
-  const openingMatches = matchesIn(municipalPhases[1]);
-  const otherMatches = year === 2026 ? matchesIn("Fase por confirmar") : sortedMatches;
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [message, setMessage] = useState<string | null>(null);
+  const year = tournament.year;
+  const bracket = municipalBracket(tournament.municipalResults, matches, year);
+
+  function save(key: string, value: string) {
+    setMessage(null);
+    startTransition(async () => {
+      try {
+        const result = await saveMunicipalResult(tournament.id, tournament.municipalVersion, key, value);
+        if (result.error) setMessage(result.error);
+        else {
+          setMessage("Cuadro actualizado.");
+          router.refresh();
+        }
+      } catch {
+        setMessage("No se pudo guardar. Vuelve a intentar.");
+      }
+    });
+  }
+
+  const selectClass = "w-full rounded-xl bg-slate-900 border border-white/10 px-3 py-2 text-xs text-white focus:ring-2 focus:ring-sky-500/40";
 
   return (
     <section className="space-y-4 rounded-2xl border border-white/10 bg-white/[0.04] p-4">
-      <h2 className="font-bold">{name}</h2>
-      {year === 2026 && (
+      <h2 className="text-sm font-semibold">{name}</h2>
+      {message && <p role="status" className="text-xs text-slate-300">{message}</p>}
+      {year === 2026 ? (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="space-y-2 rounded-xl border border-white/10 p-3">
-            <h3 className="text-sm font-bold">Primera fase</h3>
-            <ul className="space-y-1.5">
-              {municipal2026Opening.map(([home, away]) => (
-                <li key={home} className={home === "Nacional"
-                  ? "rounded-lg bg-sky-400/10 px-2.5 py-2 text-sm font-semibold text-sky-200"
-                  : "rounded-lg bg-white/5 px-2.5 py-2 text-sm text-slate-300"}>
-                  {home === "Nacional" && openingMatches.length > 0
-                    ? <NationalFixtures matches={openingMatches} year={year} showPhase={false} />
-                    : `${home} vs. ${away}`}
-                </li>
+          {[1, 2, 3, 5, 4].map((phase) => (
+            <div key={phase} className="space-y-2 rounded-xl border border-white/10 p-3">
+              <h3 className="text-sm font-medium">{municipalPhases[phase as keyof typeof municipalPhases]}</h3>
+              {bracket.fixtures.filter((match) => match.phase === phase).map((fixture) => (
+                <div key={fixture.id} className="space-y-2 rounded-lg bg-white/5 px-3 py-2">
+                  <p className="text-sm text-slate-200">{fixture.home ?? "Por confirmar"} vs. {fixture.away ?? "Por confirmar"}</p>
+                  {fixture.winner && (
+                    <div className="text-xs">
+                      <p className="text-emerald-300">Ganador · {fixture.winner}</p>
+                      <p className="mt-1 text-slate-400">Perdedor · {fixture.loser}</p>
+                    </div>
+                  )}
+                  {fixture.ownMatch && fixture.ownMatch.status === "FINISHED" &&
+                    fixture.ownMatch.homeScore !== null && fixture.ownMatch.awayScore !== null && (
+                      <p className="text-xs text-slate-300">
+                        Nacional {fixture.ownMatch.homeScore}–{fixture.ownMatch.awayScore} {fixture.ownMatch.opponent}
+                      </p>
+                    )}
+                  {fixture.fromMatch && !fixture.winner && (
+                    <p className="text-xs text-slate-400">
+                      {fixture.ownMatch?.status === "FINISHED" ? "Ganador pendiente de definir en Partidos." : "Resultado pendiente en Partidos."}
+                    </p>
+                  )}
+                  {isAdmin && fixture.home && fixture.away && !fixture.fromMatch && (
+                    <label className="block space-y-1 text-xs text-slate-400">
+                      <span>Ganador</span>
+                      <select aria-label={`Ganador de ${fixture.home} vs. ${fixture.away}`}
+                        className={selectClass} disabled={pending}
+                        value={fixture.winner ?? ""} onChange={(event) => save(fixture.id, event.target.value)}>
+                        <option value="">Por definir</option>
+                        <option value={fixture.home}>{fixture.home}</option>
+                        <option value={fixture.away}>{fixture.away}</option>
+                      </select>
+                    </label>
+                  )}
+                </div>
               ))}
-            </ul>
-          </div>
-          {qualifyingRounds.map(({ title, text, fixtures }) => {
-            const nationalMatches = matchesIn(title);
-            const unknownFixtures = Math.max(0, fixtures - nationalMatches.length);
-            return (
-              <div key={title} className="space-y-2 rounded-xl border border-white/10 p-3">
-                <h3 className="text-sm font-bold">{title}</h3>
-                <p className="text-xs text-slate-300">{text}</p>
-                <NationalFixtures matches={nationalMatches} year={year} showPhase={false} />
-                {Array.from({ length: unknownFixtures }, (_, index) => (
-                  <p key={index} className="rounded-lg bg-white/5 px-2.5 py-2 text-sm text-slate-300">
-                    Equipos por confirmar
-                  </p>
-                ))}
-              </div>
-            );
-          })}
-          <div className="space-y-2 rounded-xl border border-white/10 p-3">
-            <h3 className="text-sm font-bold">Cuarta fase</h3>
-            {[municipalPhases[5], municipalPhases[4]].map((phase) => {
-              const nationalMatches = matchesIn(phase);
-              return nationalMatches.length > 0 ? (
-                <NationalFixtures key={phase} matches={nationalMatches} year={year} />
-              ) : (
-                <p key={phase} className="rounded-lg bg-white/5 px-2.5 py-2 text-sm text-slate-300">
-                  {phase} · Equipos por confirmar
-                </p>
-              );
-            })}
-          </div>
+              {(phase === 1 || phase === 2) && (() => {
+                const first = phase === 1;
+                const selected = first ? bracket.bestFirst : bracket.bestSecond;
+                const losers = first ? bracket.firstLosers : bracket.secondLosers;
+                const complete = first ? bracket.firstComplete : bracket.secondComplete;
+                return (
+                  <div className="pt-1">
+                    {isAdmin ? (
+                      <label className="block space-y-1 text-xs text-slate-400">
+                        <span>Mejor perdedor que clasifica</span>
+                        <select className={selectClass} disabled={pending || !complete}
+                          value={selected ?? ""} onChange={(event) => save(first ? "bestFirst" : "bestSecond", event.target.value)}>
+                          <option value="">Por confirmar</option>
+                          {losers.map((team) => <option key={team} value={team}>{team}</option>)}
+                        </select>
+                      </label>
+                    ) : <p className="text-xs text-slate-400">Mejor perdedor · {selected ?? "Por confirmar"}</p>}
+                  </div>
+                );
+              })()}
+            </div>
+          ))}
         </div>
-      )}
-      {(otherMatches.length > 0 || year !== 2026) && (
-        <div className="space-y-2">
-          <h3 className="text-sm font-bold">Partidos de Nacional</h3>
-          {otherMatches.length > 0 ? <NationalFixtures matches={otherMatches} year={year} /> : (
-            <p className="text-sm text-slate-300">Aún no hay partidos registrados.</p>
-          )}
+      ) : <p className="text-xs text-slate-400">El cuadro de esta temporada aún no está configurado.</p>}
+      {matches.filter((match) => municipalPhase(match.round, match.opponent, year) === "Fase por confirmar").map((match) => (
+        <div key={match.id} className="rounded-lg bg-sky-400/10 px-3 py-2">
+          <MunicipalMatchSummary match={match} year={year} />
         </div>
-      )}
+      ))}
     </section>
   );
-}
-
-
-function NationalFixtures({ matches, year, showPhase = true }: { matches: MatchData[]; year: number; showPhase?: boolean }) {
-  return matches.map((match) => (
-    <div key={match.id} className="rounded-lg bg-sky-400/10 px-2.5 py-2">
-      <MunicipalMatchSummary match={match} year={year} showPhase={showPhase} />
-    </div>
-  ));
 }

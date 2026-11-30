@@ -102,6 +102,8 @@ model Profile {
 }
 
 model Tournament {
+  municipalResults Json @default("{}")
+  municipalVersion Int  @default(0)
   id        String   @id @default(cuid())
   name      String
   year      Int
