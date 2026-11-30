@@ -16,15 +16,15 @@ const statusLabels = {
 export function MunicipalMatchSummary({ match, year, showPhase = true }: { match: MatchData; year: number; showPhase?: boolean }) {
   return (
     <>
-      {showPhase && <p className="text-xs font-semibold text-sky-300">
+      {showPhase && <p className="mb-1 text-xs text-slate-400">
         {municipalPhase(match.round, match.opponent, year)}
       </p>}
-      <p className="text-sm font-semibold">
+      <p className="text-base font-semibold leading-snug text-white">
         Nacional vs. {match.opponent}
         {match.status === "FINISHED" && match.homeScore !== null && match.awayScore !== null &&
           ` · ${match.homeScore}–${match.awayScore}`}
       </p>
-      <p className="mt-1 text-xs text-slate-300">{statusLabels[match.status]}</p>
+      <p className="mt-1.5 text-xs text-slate-400">{statusLabels[match.status]}</p>
     </>
   );
 }
